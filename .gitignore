@@ -123,3 +123,6 @@ cache/
 
 # Node.js
 .nvmrc
+
+# create-safe-tx
+tx.json

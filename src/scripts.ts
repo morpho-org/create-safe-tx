@@ -16,6 +16,10 @@ import { input, select } from "@inquirer/prompts";
 
 import { inputAddress, inputNumber, trial } from "./utils";
 
+// zkSync Era specific multisend addresses
+const ZKSYNC_ERA_MULTISEND = "0x309D0B190FeCCa8e1D5D8309a16F7e3CB133E885";
+const ZKSYNC_ERA_MULTISEND_CALL_ONLY = "0x0408EF011960d02349d50286D20531229BCef773";
+
 const operationTypes = {
   Call: OperationType.Call,
   DelegateCall: OperationType.DelegateCall,
@@ -177,7 +181,31 @@ export const createSafeTx = async (provider: string) => {
     }
   }
 
-  const tx = txs.length > 1 ? encodeMulti(txs) : txs[0];
+  let tx: MetaTransaction;
+
+  if (txs.length > 1) {
+    // Ask about zkSync only for multiple transactions
+    const isZkSync = await select({
+      message: "Is your network zkSync?",
+      choices: [
+        { name: "No", value: false },
+        { name: "Yes", value: true },
+      ],
+    });
+
+    if (isZkSync) {
+      // Check if any transactions are delegate calls
+      const hasDelegateCalls = txs.some(t => t.operation === OperationType.DelegateCall);
+      const multisendAddress = hasDelegateCalls ? ZKSYNC_ERA_MULTISEND : ZKSYNC_ERA_MULTISEND_CALL_ONLY;
+      tx = encodeMulti(txs, multisendAddress);
+    } else {
+      // Use default multisend logic for other networks
+      tx = encodeMulti(txs);
+      console.log(`⚠️  Warning: Please verify the multisend contract address (${tx.to}) is correct for your network.`);
+    }
+  } else {
+    tx = txs[0];
+  }
 
   writeFileSync(
     "tx.json",
