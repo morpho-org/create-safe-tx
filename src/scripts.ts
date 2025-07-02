@@ -19,10 +19,22 @@ import { inputAddress, inputNumber, trial } from "./utils";
 // zkSync Era specific multisend addresses
 const ZKSYNC_ERA_MULTISEND = "0x309D0B190FeCCa8e1D5D8309a16F7e3CB133E885";
 const ZKSYNC_ERA_MULTISEND_CALL_ONLY = "0x0408EF011960d02349d50286D20531229BCef773";
+// zkSync Era chain IDs
+const ZKSYNC_ERA_MAINNET_CHAIN_ID = 324;
 
 const operationTypes = {
   Call: OperationType.Call,
   DelegateCall: OperationType.DelegateCall,
+};
+
+const detectZkSyncNetwork = async (provider: string): Promise<boolean | null> => {
+  if (provider) {
+    const ethersProvider = getDefaultProvider(provider);
+    const network = await ethersProvider.getNetwork();
+    return network.chainId === BigInt(ZKSYNC_ERA_MAINNET_CHAIN_ID);
+  }
+  return null;
+
 };
 
 export const createSafeTx = async (provider: string) => {
@@ -184,14 +196,18 @@ export const createSafeTx = async (provider: string) => {
   let tx: MetaTransaction;
 
   if (txs.length > 1) {
-    // Ask about zkSync only for multiple transactions
-    const isZkSync = await select({
-      message: "Is your network zkSync?",
-      choices: [
-        { name: "No", value: false },
-        { name: "Yes", value: true },
-      ],
-    });
+    let isZkSync = await detectZkSyncNetwork(provider);
+    if (isZkSync === null) {
+      isZkSync = await select({
+        message: "Unable to detect network. Is your network zkSync?",
+        choices: [
+          { name: "No", value: false },
+          { name: "Yes", value: true },
+        ],
+      });
+    } else if (isZkSync) {
+      console.log("✅ Detected zkSync Era network");
+    }
 
     if (isZkSync) {
       // Check if any transactions are delegate calls
