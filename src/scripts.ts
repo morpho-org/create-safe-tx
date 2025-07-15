@@ -16,9 +16,25 @@ import { input, select } from "@inquirer/prompts";
 
 import { inputAddress, inputNumber, trial } from "./utils";
 
+// zkSync Era specific multisend addresses
+const ZKSYNC_ERA_MULTISEND = "0x309D0B190FeCCa8e1D5D8309a16F7e3CB133E885";
+const ZKSYNC_ERA_MULTISEND_CALL_ONLY = "0x0408EF011960d02349d50286D20531229BCef773";
+// zkSync Era chain IDs
+const ZKSYNC_ERA_MAINNET_CHAIN_ID = 324;
+
 const operationTypes = {
   Call: OperationType.Call,
   DelegateCall: OperationType.DelegateCall,
+};
+
+const detectZkSyncNetwork = async (provider: string): Promise<boolean | null> => {
+  if (provider) {
+    const ethersProvider = getDefaultProvider(provider);
+    const network = await ethersProvider.getNetwork();
+    return network.chainId === BigInt(ZKSYNC_ERA_MAINNET_CHAIN_ID);
+  }
+  return null;
+
 };
 
 export const createSafeTx = async (provider: string) => {
@@ -177,7 +193,35 @@ export const createSafeTx = async (provider: string) => {
     }
   }
 
-  const tx = txs.length > 1 ? encodeMulti(txs) : txs[0];
+  let tx: MetaTransaction;
+
+  if (txs.length > 1) {
+    let isZkSync = await detectZkSyncNetwork(provider);
+    if (isZkSync === null) {
+      isZkSync = await select({
+        message: "Unable to detect network. Is your network zkSync?",
+        choices: [
+          { name: "No", value: false },
+          { name: "Yes", value: true },
+        ],
+      });
+    } else if (isZkSync) {
+      console.log("✅ Detected zkSync Era network");
+    }
+
+    if (isZkSync) {
+      // Check if any transactions are delegate calls
+      const hasDelegateCalls = txs.some(t => t.operation === OperationType.DelegateCall);
+      const multisendAddress = hasDelegateCalls ? ZKSYNC_ERA_MULTISEND : ZKSYNC_ERA_MULTISEND_CALL_ONLY;
+      tx = encodeMulti(txs, multisendAddress);
+    } else {
+      // Use default multisend logic for other networks
+      tx = encodeMulti(txs);
+      console.log(`⚠️  Warning: Please verify the multisend contract address (${tx.to}) is correct for your network.`);
+    }
+  } else {
+    tx = txs[0];
+  }
 
   writeFileSync(
     "tx.json",
